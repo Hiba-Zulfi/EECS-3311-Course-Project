@@ -28,7 +28,10 @@ public final class EvalMain {
                 JsonNode idNode = request.get("id");
                 if (idNode != null) { result.set("id", idNode); id = idNode.asText(); }
                 JsonNode otlp = request.get("otlp");
-                if (otlp != null && otlp.isTextual()) endpoint = otlp.asText();
+                if (otlp != null && otlp.isObject()) {
+                    JsonNode endpointNode = otlp.get("endpoint");
+                    if (endpointNode != null && endpointNode.isTextual()) endpoint = endpointNode.asText();
+                } else if (otlp != null && otlp.isTextual()) endpoint = otlp.asText();
                 JsonNode userInput = request.get("input");
                 if (userInput == null || !userInput.isTextual()) throw new IllegalArgumentException("input must be a string");
                 LLMClient.setSpanRecorder(trace::record);

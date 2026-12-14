@@ -31,7 +31,7 @@ public final class EvalTrace {
     }
 
     public boolean export(String endpoint) {
-        if (endpoint == null || endpoint.isBlank()) return true;
+        if (endpoint == null || endpoint.isBlank()) return false;
         try {
             ObjectNode body = MAPPER.createObjectNode();
             ArrayNode resources = body.putArray("resourceSpans");
