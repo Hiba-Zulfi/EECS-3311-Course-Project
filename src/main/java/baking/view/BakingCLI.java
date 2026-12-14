@@ -75,7 +75,7 @@ public final class BakingCLI {
     private void submitAgentRequest(String text) {
         try {
             String response = controller.processRequest(new BakingRequest(text, 0, 0,
-                    List.of(), List.of(), ""));
+                    availableIngredients, List.of(), ""));
             lastResults = controller.getLastSearchResults();
             displayResult(response);
             awaitingClarification = response != null && response.toLowerCase().contains("would you like");

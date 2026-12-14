@@ -92,7 +92,8 @@ public class BakingAgent {
                 fastRequest = applyPreferences(fastRequest, fastRequest);
                 staged.setLastBakingRequest(fastRequest);
                 List<Recipe> matches = fastSearchTool.searchRecipes(input, fastRequest.getDietaryRestrictions(),
-                        fastRequest.getAvailableTime());
+                        fastRequest.getAvailableTime(), fastRequest.getAvailableIngredients(),
+                        fastRequest.getDesiredServings());
                 staged.setLastSearchResults(matches);
                 if (!matches.isEmpty()) staged.setCurrentRecipe(matches.getFirst());
                 String result = fastSearchTool.formatResults(matches);
@@ -104,7 +105,7 @@ public class BakingAgent {
             Map<String, Object> analysis = timeOnlyRequest
                     ? Map.of("intent", "time-based recommendation", "availableTime", timeOnlyMinutes)
                     : llmClient.analyzeRequest(input, currentStep);
-            String intent = classifyIntent(input, analysis);
+            String intent = inferConversationalIntent(input, classifyIntent(input, analysis));
             if (UNCLEAR.equals(intent)) {
                 if (staged.getClarificationCount() >= 2) intent = "baking request";
                 else {
@@ -154,7 +155,8 @@ public class BakingAgent {
 
     public String analyzeIntent(String input) {
         if (input == null || input.isBlank()) return UNCLEAR;
-        return classifyIntent(input, llmClient.analyzeRequest(input, "intent analysis"));
+        return inferConversationalIntent(input,
+                classifyIntent(input, llmClient.analyzeRequest(input, "intent analysis")));
     }
 
     private String classifyIntent(String input, Map<String, Object> analysis) {
@@ -164,6 +166,26 @@ public class BakingAgent {
         String intent = INTENT_ALIASES.getOrDefault(normalized, UNCLEAR);
         if (UNCLEAR.equals(intent) && looksLikeBakeRequest(input)) return "baking request";
         return intent;
+    }
+
+    private static String inferConversationalIntent(String input, String modelIntent) {
+        String text = input.toLowerCase(Locale.ROOT);
+        boolean explicitSearch = text.matches("(?s).*\\b(?:find|search for|look for)\\b.*");
+        boolean genericTimedAsk = text.matches("(?s).*\\b(?:what can i (?:bake|make)|what should i bake|recipe)\\b.*")
+                && TimeRecommendationTool.parseAvailableTime(input) > 0;
+        boolean timeOnlyAsk = TimeRecommendationTool.parseAvailableTime(input) > 0
+                && !RecipeSearchTool.hasSearchKeywords(input);
+        if (genericTimedAsk || timeOnlyAsk) return "time-based recommendation";
+        if (explicitSearch) return "recipe search";
+        if (text.matches("(?s).*\\b(?:what can i (?:bake|make)|what should i bake)\\b.*")
+                || text.matches("(?s).*\\b(?:suggest|recommend)\\b.*")
+                || text.matches("(?s).*\\bwant to (?:make|bake)\\b.*")
+                || text.matches("(?s).*\\bwant something\\b.*")) return "baking request";
+        boolean actionable = text.matches("(?s).*\\b(?:suggest|recommend|want|make|bake)\\b.*")
+                || text.matches("(?s).*\\b(?:i have|i've got)\\b.*\\bwhat can i make\\b.*")
+                || text.matches("(?s).*\\b(?:chocolatey|chocolaty|something quick)\\b.*");
+        if (modelIntent.equals(UNCLEAR) && actionable && !text.contains("need help")) return "baking request";
+        return modelIntent;
     }
 
     public AgentTool selectTool(String intent) {
@@ -202,12 +224,15 @@ public class BakingAgent {
                 : String.join(", ", effectiveRequest.getDietaryRestrictions())) + ", taste preference: "
                 + (effectiveRequest.getTastePreference().isBlank() ? "none" : effectiveRequest.getTastePreference());
         RecipeSearchTool searchTool = (RecipeSearchTool) selectTool("recipe search");
-        String searchResult = searchTool.execute(original.getRequestText(),
-                effectiveRequest.getDietaryRestrictions(), effectiveRequest.getAvailableTime());
-        List<Recipe> matches = searchTool.getLastSearchResults();
+        List<Recipe> matches = searchTool.searchRecipes(original.getRequestText(),
+                effectiveRequest.getDietaryRestrictions(), effectiveRequest.getAvailableTime(),
+                effectiveRequest.getAvailableIngredients(), effectiveRequest.getDesiredServings());
+        if (matches.isEmpty() && !RecipeSearchTool.hasSearchKeywords(original.getRequestText())
+                && effectiveRequest.getAvailableIngredients().isEmpty()
+                && effectiveRequest.getDietaryRestrictions().isEmpty()) matches = searchTool.getAllRecipes();
         staged.setLastSearchResults(matches);
         if (!matches.isEmpty()) staged.setCurrentRecipe(matches.getFirst());
-        return requestOutput + "\n" + searchResult;
+        return requestOutput + "\n" + searchTool.formatResults(matches);
     }
 
     private String runTimeRecommendationChain(BakingRequest request, AgentMemory staged) {
@@ -216,17 +241,19 @@ public class BakingAgent {
         }
         RecipeSearchTool searchTool = (RecipeSearchTool) selectTool("recipe search");
         List<Recipe> matches;
-        if (RecipeSearchTool.hasSearchKeywords(request.getRequestText())) {
-            matches = searchTool.searchRecipes(request.getRequestText(), request.getDietaryRestrictions(), 0);
-        } else if (!staged.getLastSearchResults().isEmpty()) {
+        boolean noNewSearchCriteria = !RecipeSearchTool.hasSearchKeywords(request.getRequestText())
+                && request.getAvailableIngredients().isEmpty() && request.getDietaryRestrictions().isEmpty();
+        if (noNewSearchCriteria && !staged.getLastSearchResults().isEmpty()) {
             matches = staged.getLastSearchResults();
         } else {
-            matches = searchTool.getAllRecipes();
+            matches = searchTool.searchRecipes(request.getRequestText(), request.getDietaryRestrictions(), 0,
+                    request.getAvailableIngredients(), request.getDesiredServings());
         }
-        staged.setLastSearchResults(matches);
         TimeRecommendationTool recommendationTool = (TimeRecommendationTool) selectTool("time-based recommendation");
-        List<Recipe> ranked = recommendationTool.recommendRecipes(matches, request.getAvailableTime());
+        List<Recipe> ranked = recommendationTool.recommendRecipes(matches, request.getAvailableTime(),
+                withStoredPreferences(request));
         String result = recommendationTool.formatRecommendations(ranked);
+        staged.setLastSearchResults(ranked);
         if (!ranked.isEmpty()) staged.setCurrentRecipe(ranked.getFirst());
         return result;
     }
@@ -234,7 +261,11 @@ public class BakingAgent {
     private String runRecipeSearch(BakingRequest request, AgentMemory staged) {
         RecipeSearchTool tool = (RecipeSearchTool) selectTool("recipe search");
         List<Recipe> matches = tool.searchRecipes(request.getRequestText(), request.getDietaryRestrictions(),
-                request.getAvailableTime());
+                request.getAvailableTime(), request.getAvailableIngredients(), request.getDesiredServings());
+        if (matches.isEmpty() && !RecipeSearchTool.hasSearchKeywords(request.getRequestText())
+                && request.getAvailableIngredients().isEmpty() && request.getDietaryRestrictions().isEmpty()) {
+            matches = tool.getAllRecipes();
+        }
         staged.setLastSearchResults(matches);
         if (!matches.isEmpty()) staged.setCurrentRecipe(matches.getFirst());
         return tool.formatResults(matches);
@@ -243,11 +274,18 @@ public class BakingAgent {
     private static BakingRequest mergeRequest(BakingRequest extracted, BakingRequest supplied) {
         LinkedHashSet<String> restrictions = new LinkedHashSet<>(extracted.getDietaryRestrictions());
         restrictions.addAll(supplied.getDietaryRestrictions());
-        List<Ingredient> available = extracted.getAvailableIngredients().isEmpty()
-                ? supplied.getAvailableIngredients() : extracted.getAvailableIngredients();
+        LinkedHashSet<String> ingredientNames = new LinkedHashSet<>();
+        List<Ingredient> available = new ArrayList<>();
+        for (Ingredient ingredient : extracted.getAvailableIngredients()) {
+            if (ingredientNames.add(ingredient.getName().toLowerCase(Locale.ROOT))) available.add(ingredient);
+        }
+        for (Ingredient ingredient : supplied.getAvailableIngredients()) {
+            if (ingredientNames.add(ingredient.getName().toLowerCase(Locale.ROOT))) available.add(ingredient);
+        }
         return new BakingRequest(extracted.getRequestText(), firstPositive(extracted.getDesiredServings(),
                 supplied.getDesiredServings()), firstPositive(extracted.getAvailableTime(), supplied.getAvailableTime()),
-                available, List.copyOf(restrictions), firstNonBlank(extracted.getTastePreference(), supplied.getTastePreference()));
+                List.copyOf(available), List.copyOf(restrictions),
+                firstNonBlank(extracted.getTastePreference(), supplied.getTastePreference()));
     }
 
     private BakingRequest applyPreferences(BakingRequest parsed, BakingRequest original) {

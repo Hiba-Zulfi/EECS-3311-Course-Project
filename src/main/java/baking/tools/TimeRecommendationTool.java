@@ -38,6 +38,10 @@ public class TimeRecommendationTool implements AgentTool {
 
     /** Returns ranked fitting recipes or, if none fit, the nearest-time alternatives. */
     public List<Recipe> recommendRecipes(List<Recipe> recipes, int availableTime) {
+        return recommendRecipes(recipes, availableTime, "");
+    }
+
+    public List<Recipe> recommendRecipes(List<Recipe> recipes, int availableTime, String userRequest) {
         Objects.requireNonNull(recipes, "recipes");
         if (availableTime <= 0) throw new IllegalArgumentException("availableTime must be positive");
         List<Recipe> fitting = filterByTime(recipes, availableTime);
@@ -52,7 +56,7 @@ public class TimeRecommendationTool implements AgentTool {
             return List.of();
         }
         List<String> rankedNames = llmClient.rankOptions(candidates.stream().map(Recipe::getName).toList(),
-                "time recommendation ranking");
+                userRequest, "time recommendation ranking");
         List<Recipe> ranked = rankRecipes(candidates, rankedNames);
         lastExplanation = fallback
                 ? "No recipe fits within " + availableTime + " minutes. Here are the shortest recipes, ranked for your request:"
@@ -99,6 +103,7 @@ public class TimeRecommendationTool implements AgentTool {
         if (input == null || input.isBlank()) return 0;
         String normalized = input.toLowerCase(Locale.ROOT).replace('-', ' ')
                 .replaceAll("\\s+", " ").trim();
+        if (normalized.matches("(?s).*\\b(?:quick|quickly|in a hurry|short on time)\\b.*")) return 30;
         if (normalized.matches(".*\\b(?:an|a|one|1) hour and (?:a )?half\\b.*")) return 90;
         java.util.regex.Matcher hourMatcher = java.util.regex.Pattern
                 .compile("(?i)(\\d+(?:\\.\\d+)?)\\s*(?:hours?|hrs?)\\b").matcher(normalized);
@@ -107,6 +112,13 @@ public class TimeRecommendationTool implements AgentTool {
             catch (NumberFormatException ignored) { return 0; }
         }
         if (normalized.matches(".*\\b(?:an|a|one) hour\\b.*")) return 60;
+        if (normalized.matches("(?s).*\\b(?:less than|under|within) (?:an? )?hour\\b.*")) return 60;
+        java.util.regex.Matcher writtenMinutes = java.util.regex.Pattern
+                .compile("(?i)\\b(?:under|below|less than|within|in)\\s+(\\d+)\\b").matcher(normalized);
+        if (writtenMinutes.find()) {
+            try { return Integer.parseInt(writtenMinutes.group(1)); }
+            catch (NumberFormatException ignored) { return 0; }
+        }
         java.util.regex.Matcher matcher = java.util.regex.Pattern
                 .compile("(?i)(\\d+)\\s*(?:minutes?|mins?)\\b").matcher(normalized);
         if (matcher.find()) {

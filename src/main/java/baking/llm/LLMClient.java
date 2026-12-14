@@ -42,12 +42,21 @@ public class LLMClient {
     }
 
     public Map<String, Object> analyzeRequest(String prompt, String step) {
-        String instruction = "Classify this baking conversation. Return exactly one JSON object and no other text. "
+        String instruction = "Understand the user's ordinary conversational baking request. Return exactly one JSON object and no other text. "
                 + "The intent must be one of: \"baking request\", \"recipe search\", "
                 + "\"time-based recommendation\", \"substitution\", \"taste customization\", "
-                + "\"troubleshooting\", or \"unclear\". A request to make or bake a named food is "
-                + "\"baking request\". A request to find or list recipes is \"recipe search\". "
-                + "Include any relevant extracted fields in the same object.\nUser request: "
+                + "\"troubleshooting\", or \"unclear\". A request to make a named food, suggest a general bake/dessert, "
+                + "or recommend something from available ingredients is \"baking request\". A request to find/list a "
+                + "particular recipe or recipe category is \"recipe search\". A request primarily asking what can be "
+                + "made within a stated time is \"time-based recommendation\". A time limit can also accompany another intent. "
+                + "Extract desiredServings as an integer, availableTime as the maximum total minutes, "
+                + "availableIngredients as an array of ingredient names, dietaryRestrictions as an array of explicit "
+                + "dietary needs or ingredient exclusions (for example no eggs => egg-free), and tastePreference as text. "
+                + "Use 0 or an empty array/string when a field is not stated; do not guess. "
+                + "Example: 'What can I bake in under 45 minutes?' => time-based recommendation, availableTime 45. "
+                + "Example: 'Suggest a dessert for 8 people' => baking request, desiredServings 8. "
+                + "Example: 'I have flour and butter, what can I make?' => baking request with those available ingredients. "
+                + "Include all fields in the same object.\nUser request: "
                 + Objects.requireNonNull(prompt, "prompt");
         String response = generateResponse(instruction, step);
         if (Boolean.parseBoolean(System.getenv().getOrDefault("BAKING_DEBUG", "false"))) {
@@ -112,11 +121,16 @@ public class LLMClient {
     }
 
     public List<String> rankOptions(List<String> options, String step) {
+        return rankOptions(options, "", step);
+    }
+
+    public List<String> rankOptions(List<String> options, String userRequest, String step) {
         Objects.requireNonNull(options, "options");
         if (options.isEmpty()) return List.of();
         try {
             String optionsJson = objectMapper.writeValueAsString(options);
             String response = generateResponse("Rank these baking options from best to worst for the user's request. "
+                    + (userRequest == null || userRequest.isBlank() ? "" : "User request and preferences: " + userRequest + ". ")
                     + "Return only a JSON array of option strings, without markdown. Options: " + optionsJson, step);
             List<String> ranked = objectMapper.readValue(response, new TypeReference<>() { });
             if (ranked == null || ranked.stream().anyMatch(Objects::isNull)) {
