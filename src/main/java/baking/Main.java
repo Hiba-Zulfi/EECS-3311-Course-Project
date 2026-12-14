@@ -16,6 +16,11 @@ public final class Main {
 
     public static void main(String[] args) {
         String option = args.length == 0 ? "" : args[0];
+        if ("--eval-session".equals(option)) {
+            try { EvalMain.run(AppFactory.createController()); }
+            catch (IllegalStateException | java.io.IOException e) { System.err.println("Unable to start eval session: " + e.getMessage()); }
+            return;
+        }
         if ("--llm-test".equals(option)) {
             try {
                 LLMClient client = new LLMClient(new GeminiAdapter(LLMConfig.fromEnvironment()));
@@ -35,7 +40,7 @@ public final class Main {
             return;
         }
         if (!"--cli".equals(option)) {
-            System.out.println("Usage: mvn exec:java -Dexec.args=--cli|--gui|--llm-test");
+            System.out.println("Usage: java -jar my-agent.jar --eval-session | --cli | --gui | --llm-test");
             return;
         }
         try {

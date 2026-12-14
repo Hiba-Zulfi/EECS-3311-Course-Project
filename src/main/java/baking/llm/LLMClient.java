@@ -10,6 +10,7 @@ import java.util.Locale;
 
 /** Higher-level prompts and JSON response parsing over an LLM provider. */
 public class LLMClient {
+    private static final ThreadLocal<java.util.function.BiConsumer<String, String>> SPAN_RECORDER = new ThreadLocal<>();
     private final LLMProvider provider;
     private final ObjectMapper objectMapper;
 
@@ -29,11 +30,18 @@ public class LLMClient {
     public String generateResponse(String prompt, String step) {
         if (prompt == null || prompt.isBlank()) throw new IllegalArgumentException("prompt must not be blank");
         try {
-            return provider.sendPrompt(prompt);
+            String response = provider.sendPrompt(prompt);
+            var recorder = SPAN_RECORDER.get();
+            if (recorder != null) recorder.accept(prompt, response);
+            return response;
         } catch (RuntimeException e) {
             debugFailure(e, step);
             throw e;
         }
+    }
+
+    public static void setSpanRecorder(java.util.function.BiConsumer<String, String> recorder) {
+        if (recorder == null) SPAN_RECORDER.remove(); else SPAN_RECORDER.set(recorder);
     }
 
     /** Asks for a JSON object describing intent and returns the parsed fields. */
