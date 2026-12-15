@@ -56,6 +56,7 @@ public final class BakingCLI {
             return;
         }
         String text = command.trim();
+        if (addNaturalLanguageIngredients(text)) return;
         if (text.startsWith("/") || text.equalsIgnoreCase("quit") || text.equalsIgnoreCase("exit")) {
             handleCommand(text.startsWith("/") ? text : "/quit");
             return;
@@ -71,6 +72,25 @@ public final class BakingCLI {
             return;
         }
         submitAgentRequest(text);
+    }
+
+    private boolean addNaturalLanguageIngredients(String text) {
+        java.util.regex.Matcher request = java.util.regex.Pattern.compile(
+                "(?i)^enter the following ingredients\\s*:\\s*(.+)$").matcher(text);
+        if (!request.matches()) return false;
+        java.util.List<String> parsed = new java.util.ArrayList<>();
+        for (String item : request.group(1).split("(?i)\\s*,\\s*|\\s+and\\s+")) {
+            java.util.regex.Matcher ingredient = java.util.regex.Pattern.compile(
+                    "(?i)^(.+?)\\s+(\\d+(?:\\.\\d+)?)\\s*([a-z]+)?$").matcher(item.trim());
+            if (!ingredient.matches()) {
+                displayError("Please list each ingredient as a name followed by a quantity and optional unit.");
+                return true;
+            }
+            String unit = ingredient.group(3) == null ? "count" : ingredient.group(3);
+            parsed.add(ingredient.group(1).trim() + ":" + ingredient.group(2) + (unit.equals("count") ? "" : " " + unit));
+        }
+        ingredientsCommand(String.join("; ", parsed));
+        return true;
     }
 
     private void submitAgentRequest(String text) {

@@ -79,6 +79,21 @@ class BakingCLITest {
     }
 
     @Test
+    void naturalLanguageIngredientEntryAddsAllQuantitiesToPantry() {
+        MockLLMProvider provider = new MockLLMProvider("unused");
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        BakingCLI cli = createCli(provider, output, "natural-language-pantry.json");
+
+        cli.submitCommand("Enter the following ingredients: flour 2 cups, sugar 1 cup, eggs 2");
+
+        String result = output.toString();
+        assertTrue(result.contains("flour: 2 cups"));
+        assertTrue(result.contains("sugar: 1 cup"));
+        assertTrue(result.contains("eggs: 2"));
+        assertTrue(provider.getPrompts().isEmpty());
+    }
+
+    @Test
     void ingredientsCommandRejectsUnknownUnitsWithValidUnitList() {
         MockLLMProvider provider = new MockLLMProvider("unused");
         ByteArrayOutputStream errors = new ByteArrayOutputStream();
