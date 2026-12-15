@@ -40,7 +40,7 @@ public final class EvalMain {
                 buffer.reset();
                 cli.submitCommand(userInput.asText());
                 output = buffer.toString(java.nio.charset.StandardCharsets.UTF_8);
-                if (output.isBlank()) output = "Request handled.";
+                if (output.isBlank()) output = cli.fallbackResult();
             } catch (RuntimeException | IOException e) {
                 output = "I couldn't process that input. Please try again.";
                 System.err.println("Eval input failed: " + e.getMessage());

@@ -283,4 +283,11 @@ public final class BakingCLI {
         lastToolResult = "Error: " + Objects.requireNonNullElse(error, "Unknown error.");
         errors.println(lastToolResult);
     }
+
+    public String fallbackResult() {
+        Recipe recipe = selectedRecipe != null ? selectedRecipe
+                : !lastResults.isEmpty() ? lastResults.getFirst() : null;
+        if (recipe == null) return "Session ended.";
+        return recipe.getName() + "\nIngredients:\n" + formatIngredients(recipe.getIngredients());
+    }
 }
