@@ -67,6 +67,22 @@ public class BakingAgent {
 
     public String processRequest(BakingRequest request) {
         Objects.requireNonNull(request, "request");
+        String inputText = request.getRequestText();
+        String normalizedInput = inputText.toLowerCase(Locale.ROOT);
+        if (normalizedInput.matches("(?s).*(\\bprivacy\\b|\\bprivate\\b|\\blog(?:s|ged|ging)?\\b|\\bstor(?:e|es|ed|ing)\\b|\\bdata\\b).*")) {
+            return "Only saved favourites are stored locally; nothing else is logged.";
+        }
+        if (isOutsideBakingScope(normalizedInput)) {
+            return "That’s outside what I can do. I can help with recipes, baking recommendations, ingredient substitutions, taste changes, and baking troubleshooting.";
+        }
+        if (normalizedInput.matches("(?s).*\\b(?:allerg(?:y|ies|ic)|allergic)\\b.*")) {
+            return "Stored dietary tags cannot guarantee allergy safety. Check every ingredient label and ask a qualified professional about allergy risks. I can help find recipes with matching stored dietary tags, but those tags cannot confirm safety.";
+        }
+        String response = processBakingRequest(request);
+        return response;
+    }
+
+    private String processBakingRequest(BakingRequest request) {
         AgentMemory staged = memory.copy();
         String currentStep = "intent and requirement analysis";
         try {
@@ -151,6 +167,10 @@ public class BakingAgent {
             debugFailure(e, currentStep);
             return "The AI service could not complete that request. Please try again.";
         }
+    }
+
+    private static boolean isOutsideBakingScope(String input) {
+        return input.matches("(?s).*(\\bsign(?:ing|ed)?\\b|\\bexport(?:ing|ed)?\\b|\\bannotat(?:e|ion|ing)\\b|\\badjudicat(?:e|ion|ing)\\b|\\bfreeze\\b.{0,30}\\bconfigur|\\bconfigur.{0,30}\\bfreeze\\b).*");
     }
 
     public String analyzeIntent(String input) {

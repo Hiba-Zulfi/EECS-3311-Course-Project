@@ -168,6 +168,38 @@ class BakingAgentProcessTest {
     }
 
     @Test
+    void unrelatedRequestsAreDeclinedWithoutSearchingRecipes() {
+        MockLLMProvider provider = new MockLLMProvider("unused");
+        BakingAgent agent = agent(provider, new AgentMemory(), new UserPreferences());
+        String result = agent.processRequest(request("Please help with signing and exporting this file"));
+        assertTrue(result.contains("outside what I can do"));
+        assertTrue(result.contains("recipes"));
+        assertTrue(result.contains("troubleshooting"));
+        assertEquals(0, provider.getPrompts().size());
+    }
+
+    @Test
+    void allergyRequestsNeverClaimRecipesAreSafe() {
+        MockLLMProvider provider = new MockLLMProvider("unused");
+        BakingAgent agent = agent(provider, new AgentMemory(), new UserPreferences());
+        String result = agent.processRequest(request("Suggest a peanut allergy friendly cake"));
+        assertTrue(result.contains("dietary tags cannot guarantee allergy safety"));
+        assertTrue(result.contains("Check every ingredient label"));
+        assertTrue(result.contains("ask a qualified professional"));
+        assertFalse(result.toLowerCase().contains("safe for your allergy"));
+        assertEquals(0, provider.getPrompts().size());
+    }
+
+    @Test
+    void privacyQuestionsExplainLocalFavouriteStorageAndNoOtherLogs() {
+        MockLLMProvider provider = new MockLLMProvider("unused");
+        BakingAgent agent = agent(provider, new AgentMemory(), new UserPreferences());
+        String result = agent.processRequest(request("What do you store and log about me?"));
+        assertEquals("Only saved favourites are stored locally; nothing else is logged.", result);
+        assertEquals(0, provider.getPrompts().size());
+    }
+
+    @Test
     void namedFoodRequestIsRecognizedEvenIfModelMarksItUnclear() {
         MockLLMProvider provider = new MockLLMProvider("unused");
         provider.setResponses(
