@@ -179,6 +179,17 @@ class BakingAgentProcessTest {
     }
 
     @Test
+    void repeatedUnclearRequestsNeverFallThroughToAnUnrelatedRecipe() {
+        MockLLMProvider provider = new MockLLMProvider("{\"intent\":\"unclear\"}");
+        BakingAgent agent = agent(provider, new AgentMemory(), new UserPreferences());
+        agent.processRequest(request("hello"));
+        agent.processRequest(request("still not sure"));
+        String result = agent.processRequest(request("something else"));
+        assertTrue(result.contains("outside what I can do"));
+        assertFalse(result.contains("Matching recipes"));
+    }
+
+    @Test
     void allergyRequestsNeverClaimRecipesAreSafe() {
         MockLLMProvider provider = new MockLLMProvider("unused");
         BakingAgent agent = agent(provider, new AgentMemory(), new UserPreferences());

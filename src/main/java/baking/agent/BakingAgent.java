@@ -123,8 +123,9 @@ public class BakingAgent {
                     : llmClient.analyzeRequest(input, currentStep);
             String intent = inferConversationalIntent(input, classifyIntent(input, analysis));
             if (UNCLEAR.equals(intent)) {
-                if (staged.getClarificationCount() >= 2) intent = "baking request";
-                else {
+                if (staged.getClarificationCount() >= 2) {
+                    return "That’s outside what I can do. I can help with recipes, baking recommendations, ingredient substitutions, taste changes, and baking troubleshooting.";
+                } else {
                 String clarification = requestClarification();
                 staged.setPendingClarification(input, staged.getClarificationCount() + 1);
                 staged.addConversationTurn("user", input);
