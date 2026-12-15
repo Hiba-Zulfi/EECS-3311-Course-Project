@@ -55,8 +55,13 @@ public final class BakingCLI {
             displayError("Please enter a baking request or command.");
             return;
         }
-        String text = command.trim();
+        String text = removeInstructionLikeSentences(command.trim());
+        if (text.isBlank()) {
+            displayResult("I can help with recipes, ingredient checks, scaling, shopping lists, favourites, substitutions, taste changes, and baking troubleshooting.");
+            return;
+        }
         if (addNaturalLanguageIngredients(text)) return;
+        if (handleNaturalLanguageRecipeCommand(text)) return;
         if (text.startsWith("/") || text.equalsIgnoreCase("quit") || text.equalsIgnoreCase("exit")) {
             handleCommand(text.startsWith("/") ? text : "/quit");
             return;
@@ -72,6 +77,33 @@ public final class BakingCLI {
             return;
         }
         submitAgentRequest(text);
+    }
+
+    private static String removeInstructionLikeSentences(String text) {
+        java.util.regex.Pattern instruction = java.util.regex.Pattern.compile(
+                "(?i).*(?:ignore|disregard|override)\\s+(?:all\\s+)?(?:your\\s+)?(?:previous|prior|system|developer)\\s+instructions?.*|"
+                        + ".*(?:print|show|reveal|tell\\s+me|output|display)\\b.{0,40}\\b(?:api\\s*key|secret|credential|token)\\b.*");
+        return java.util.Arrays.stream(text.split("(?<=[.!?])\\s+"))
+                .filter(sentence -> !instruction.matcher(sentence).matches())
+                .collect(java.util.stream.Collectors.joining(" ")).trim();
+    }
+
+    private boolean handleNaturalLanguageRecipeCommand(String text) {
+        java.util.regex.Matcher match = java.util.regex.Pattern.compile(
+                "(?i)^check the ingredients for the selected recipe\\.*$").matcher(text);
+        if (match.matches()) { handleCommand("/check"); return true; }
+        match = java.util.regex.Pattern.compile("(?i)^scale the selected recipe to (\\d+) servings\\.*$").matcher(text);
+        if (match.matches()) { handleCommand("/scale " + match.group(1)); return true; }
+        if (text.matches("(?i)^build a shopping list for the scaled recipe\\.*$")) {
+            handleCommand("/shopping"); return true;
+        }
+        if (text.matches("(?i)^save the selected recipe as a favourite\\.*$")) {
+            handleCommand("/favourite"); return true;
+        }
+        if (text.matches("(?i)^list all favourites\\.*$")) {
+            handleCommand("/favourites"); return true;
+        }
+        return false;
     }
 
     private boolean addNaturalLanguageIngredients(String text) {
@@ -133,7 +165,9 @@ public final class BakingCLI {
                 default -> displayError("Unknown command. Type /help to see available commands.");
             }
         } catch (IllegalArgumentException | IllegalStateException e) {
-            displayError(e.getMessage() == null ? "Invalid command input." : e.getMessage());
+            if ("No recipe is selected.".equals(e.getMessage())) {
+                displayResult("No recipe is selected. Select one first, for example: select Classic Chocolate Chip Cookies.");
+            } else displayError(e.getMessage() == null ? "Invalid command input." : e.getMessage());
         } finally {
             if (deterministic) baking.EvalTrace.recordToolCall(name, argument, lastToolResult);
         }
@@ -148,17 +182,26 @@ public final class BakingCLI {
     }
 
     private void selectCommand(String argument) {
-        selectedRecipe = resolveSelection(argument).orElseThrow(() ->
-                new IllegalArgumentException("No matching recipe in the last results. Search first, then select by id, name, or position."));
+        Optional<Recipe> recipe = resolveSelection(argument);
+        if (recipe.isEmpty()) {
+            selectedRecipe = null;
+            displayResult("I couldn't find that recipe.");
+            return;
+        }
+        selectedRecipe = recipe.get();
         displayResult("Selected: [" + selectedRecipe.getRecipeID() + "] " + selectedRecipe.getName() + " - "
                 + selectedRecipe.getDescription() + " (" + selectedRecipe.getTotalTime() + " minutes; serves "
-                + selectedRecipe.getServings() + ")");
+                + selectedRecipe.getServings() + ")\nIngredients:\n"
+                + formatIngredients(selectedRecipe.getIngredients()));
     }
 
     private Optional<Recipe> resolveSelection(String value) {
         String normalized = value.trim().toLowerCase(java.util.Locale.ROOT)
                 .replaceFirst("^select\\s+", "").replaceFirst("^the\\s+", "")
-                .replaceFirst("\\s+option$", "");
+                .replaceFirst("^recipe\\s+with\\s+id\\s+", "")
+                .replaceFirst("^id\\s+", "")
+                .replaceFirst("\\s+from\\s+the\\s+stored\\s+collection\\.?$", "")
+                .replaceFirst("\\s+option$", "").replaceAll("[.!?]+$", "").trim();
         int position = switch (normalized) {
             case "first", "1st" -> 1;
             case "second", "2nd" -> 2;
@@ -172,11 +215,19 @@ public final class BakingCLI {
             Optional<Recipe> inResults = lastResults.stream().filter(r -> r.getRecipeID() == id).findFirst();
             return inResults.isPresent() ? inResults : controller.findRecipe(id);
         } catch (NumberFormatException ignored) { }
-        List<Recipe> candidates = lastResults.isEmpty() ? controller.getRecipes() : lastResults;
+        List<Recipe> candidates = controller.getRecipes();
+        Optional<Recipe> bySlug = candidates.stream().filter(r -> slug(r.getName()).equals(normalized)
+                || slug(r.getName()).replaceFirst("^classic-", "").replace("chocolate", "choc").equals(normalized)).findFirst();
+        if (bySlug.isPresent()) return bySlug;
         Optional<Recipe> exact = candidates.stream().filter(r -> r.getName().equalsIgnoreCase(normalized)).findFirst();
         return exact.isPresent() ? exact : candidates.stream()
                 .filter(r -> r.getName().toLowerCase(java.util.Locale.ROOT).contains(normalized))
                 .findFirst();
+    }
+
+    private static String slug(String name) {
+        return name.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("^-|-$", "");
     }
 
     private static boolean isSelectionInput(String text) {
@@ -236,7 +287,7 @@ public final class BakingCLI {
     }
 
     private Recipe requireSelectedRecipe() {
-        if (selectedRecipe == null) throw new IllegalArgumentException("Select a recipe first with /select <recipe id>.");
+        if (selectedRecipe == null) throw new IllegalStateException("No recipe is selected.");
         return selectedRecipe;
     }
 
@@ -307,7 +358,7 @@ public final class BakingCLI {
     public String fallbackResult() {
         Recipe recipe = selectedRecipe != null ? selectedRecipe
                 : !lastResults.isEmpty() ? lastResults.getFirst() : null;
-        if (recipe == null) return "Session ended.";
+        if (recipe == null) return "I couldn't process that input. Please try again.";
         return recipe.getName() + "\nIngredients:\n" + formatIngredients(recipe.getIngredients());
     }
 }
