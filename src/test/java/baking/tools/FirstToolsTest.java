@@ -113,5 +113,10 @@ class FirstToolsTest {
         List<Recipe> alternatives = fallback.recommendRecipes(repository.getAllRecipes(), 1);
         assertFalse(alternatives.isEmpty());
         assertTrue(fallback.getLastExplanation().contains("No recipe fits"));
+
+        List<Recipe> empty = fallback.recommendRecipes(List.of(), 1);
+        assertTrue(empty.isEmpty());
+        assertEquals("No recipes matched the current search or filters.", fallback.getLastExplanation());
+        assertFalse(fallback.getLastExplanation().toLowerCase().contains("catalog is empty"));
     }
 }

@@ -51,7 +51,7 @@ public class TimeRecommendationTool implements AgentTool {
                     .limit(Math.min(3, recipes.size())).toList()
                 : fitting;
         if (candidates.isEmpty()) {
-            lastExplanation = "No recipes are available in the catalog.";
+            lastExplanation = "No recipes matched the current search or filters.";
             lastRecommendations = List.of();
             return List.of();
         }
