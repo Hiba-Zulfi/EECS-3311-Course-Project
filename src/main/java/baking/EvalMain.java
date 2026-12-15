@@ -35,6 +35,7 @@ public final class EvalMain {
                 JsonNode userInput = request.get("input");
                 if (userInput == null || !userInput.isTextual()) throw new IllegalArgumentException("input must be a string");
                 LLMClient.setSpanRecorder(trace::record);
+                EvalTrace.setToolRecorder(trace::recordTool);
                 // Use persistent CLI state for the complete session.
                 buffer.reset();
                 cli.submitCommand(userInput.asText());
@@ -43,7 +44,10 @@ public final class EvalMain {
             } catch (RuntimeException | IOException e) {
                 output = "I couldn't process that input. Please try again.";
                 System.err.println("Eval input failed: " + e.getMessage());
-            } finally { LLMClient.setSpanRecorder(null); }
+            } finally {
+                LLMClient.setSpanRecorder(null);
+                EvalTrace.setToolRecorder(null);
+            }
             result.put("output", output.trim());
             result.put("telemetry_export_ok", trace.export(endpoint));
             System.out.println(mapper.writeValueAsString(result));

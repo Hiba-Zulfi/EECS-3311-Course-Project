@@ -35,6 +35,8 @@ public class LLMClient {
             if (recorder != null) recorder.accept(prompt, response);
             return response;
         } catch (RuntimeException e) {
+            var recorder = SPAN_RECORDER.get();
+            if (recorder != null) recorder.accept(prompt, "ERROR: " + Objects.toString(e.getMessage(), e.getClass().getSimpleName()));
             debugFailure(e, step);
             throw e;
         }

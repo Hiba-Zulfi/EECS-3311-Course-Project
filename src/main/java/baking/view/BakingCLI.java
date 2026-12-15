@@ -24,6 +24,7 @@ public final class BakingCLI {
     private Recipe selectedRecipe;
     private List<Recipe> lastResults = List.of();
     private List<Ingredient> availableIngredients = List.of();
+    private String lastToolResult = "";
 
     public BakingCLI(AgentController controller) {
         this(controller, System.in, System.out, System.err);
@@ -89,6 +90,8 @@ public final class BakingCLI {
         String[] parts = command.split("\\s+", 2);
         String name = parts[0].toLowerCase();
         String argument = parts.length == 2 ? parts[1].trim() : "";
+        boolean deterministic = java.util.Set.of("/check", "/scale", "/shopping", "/favourite").contains(name);
+        lastToolResult = "";
         try {
             switch (name) {
                 case "/help" -> displayResult("Commands: /ingredients [Name:quantity unit; ...], /select <recipe id>, "
@@ -111,6 +114,8 @@ public final class BakingCLI {
             }
         } catch (IllegalArgumentException | IllegalStateException e) {
             displayError(e.getMessage() == null ? "Invalid command input." : e.getMessage());
+        } finally {
+            if (deterministic) baking.EvalTrace.recordToolCall(name, argument, lastToolResult);
         }
     }
 
@@ -270,6 +275,12 @@ public final class BakingCLI {
         return QuantityFormatter.formatIngredients(ingredients);
     }
 
-    public void displayResult(String result) { output.println(Objects.requireNonNullElse(result, "")); }
-    public void displayError(String error) { errors.println("Error: " + Objects.requireNonNullElse(error, "Unknown error.")); }
+    public void displayResult(String result) {
+        lastToolResult = Objects.requireNonNullElse(result, "");
+        output.println(lastToolResult);
+    }
+    public void displayError(String error) {
+        lastToolResult = "Error: " + Objects.requireNonNullElse(error, "Unknown error.");
+        errors.println(lastToolResult);
+    }
 }

@@ -36,18 +36,26 @@ class BakingCLITest {
         ByteArrayOutputStream errors = new ByteArrayOutputStream();
         BakingCLI cli = new BakingCLI(controller, new ByteArrayInputStream(new byte[0]),
                 new PrintStream(output), new PrintStream(errors));
+        java.util.List<String> toolEvents = new java.util.ArrayList<>();
+        baking.EvalTrace.setToolRecorder((name, arguments, result) ->
+                toolEvents.add(name + "|" + arguments + "|" + result));
 
-        cli.submitCommand("/select 1");
-        cli.submitCommand("/ingredients Flour:2 cups");
-        cli.submitCommand("/check");
-        cli.submitCommand("/scale nope");
-        cli.submitCommand("");
+        try {
+            cli.submitCommand("/select 1");
+            cli.submitCommand("/ingredients Flour:2 cups");
+            cli.submitCommand("/check");
+            cli.submitCommand("/scale nope");
+            cli.submitCommand("");
+        } finally { baking.EvalTrace.setToolRecorder(null); }
 
         assertTrue(output.toString().contains("Selected:"));
         assertTrue(output.toString().contains("Ingredients on hand:"));
         assertTrue(errors.toString().contains("positive whole number"));
         assertTrue(errors.toString().contains("Please enter"));
         assertTrue(provider.getPrompts().isEmpty());
+        assertTrue(toolEvents.stream().anyMatch(event -> event.startsWith("/check||")
+                && (event.contains("Missing:") || event.contains("You have all ingredients"))));
+        assertTrue(toolEvents.stream().anyMatch(event -> event.startsWith("/scale|nope|Error:")));
     }
 
     @Test
